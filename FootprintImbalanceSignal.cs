@@ -20,6 +20,10 @@ namespace NinjaTrader.NinjaScript.Indicators.Cooz
 
         private double barBidVol;
         private double barAskVol;
+        private double currentBid;
+        private double currentAsk;
+        private double lastTradePrice;
+        private bool   lastWasAsk;
 
         private double[] histBidVol;
         private double[] histAskVol;
@@ -53,19 +57,48 @@ namespace NinjaTrader.NinjaScript.Indicators.Cooz
                 histHigh    = new double[size];
                 histFilled  = 0;
 
-                barBidVol   = 0;
-                barAskVol   = 0;
+                barBidVol      = 0;
+                barAskVol      = 0;
+                currentBid     = 0;
+                currentAsk     = 0;
+                lastTradePrice = 0;
+                lastWasAsk     = false;
             }
         }
 
         protected override void OnMarketData(MarketDataEventArgs e)
         {
+            if (e.MarketDataType == MarketDataType.Bid)  { currentBid = e.Price; return; }
+            if (e.MarketDataType == MarketDataType.Ask)  { currentAsk = e.Price; return; }
             if (e.MarketDataType != MarketDataType.Last) return;
 
-            if (e.Price >= GetCurrentAsk())
-                barAskVol += e.Volume;
-            else if (e.Price <= GetCurrentBid())
-                barBidVol += e.Volume;
+            bool isAsk;
+
+            if (currentBid > 0 && currentAsk > 0)
+            {
+                // Preferred: live bid/ask quotes available
+                if      (e.Price >= currentAsk) isAsk = true;
+                else if (e.Price <= currentBid) isAsk = false;
+                else                            isAsk = lastWasAsk; // inside spread, carry direction
+            }
+            else if (lastTradePrice > 0)
+            {
+                // Fallback: uptick/downtick rule for historical data
+                if      (e.Price > lastTradePrice) isAsk = true;
+                else if (e.Price < lastTradePrice) isAsk = false;
+                else                               isAsk = lastWasAsk; // equal price, carry direction
+            }
+            else
+            {
+                lastTradePrice = e.Price;
+                return; // can't classify the very first tick
+            }
+
+            if (isAsk) barAskVol += e.Volume;
+            else       barBidVol += e.Volume;
+
+            lastWasAsk     = isAsk;
+            lastTradePrice = e.Price;
         }
 
         protected override void OnBarUpdate()
